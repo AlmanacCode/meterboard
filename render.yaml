@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: meterboard-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: CREDENTIAL_ENCRYPTION_KEY
+        sync: false
+      - key: WORKOS_ISSUER
+        sync: false
+      - key: WORKOS_AUDIENCE
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
