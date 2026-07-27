@@ -4,7 +4,7 @@
 
 Meterboard is an open-source command center for SaaS spend, credits, quotas, seats, renewals, and runway. It is account-first: connect a provider account or workspace directly instead of granting access to application source code.
 
-> **Status:** early production foundation. The public dashboard currently uses clearly labeled demo values. The provider catalog, credential envelope, validation probes, API boundary, schema, and deployment assets are implemented; continuous collectors and OAuth callbacks are tracked in the roadmap.
+> **Status:** early production foundation—not a production SaaS. The public dashboard is a static, clearly labeled demo and collects no credentials. The provider catalog, credential envelope, selected HTTP validation probes, API boundary, schema, and deployment assets are implemented; web authentication, OAuth/App callbacks, deferred SDK flows, continuous collectors, and alerts are roadmap work.
 
 ## Launch integrations
 
@@ -14,7 +14,9 @@ Provider APIs expose different truths. Meterboard preserves native units and lab
 
 See [provider capabilities](docs/provider-capabilities.md) for the first-party evidence and explicit gaps.
 
-## Architecture
+## Target architecture
+
+The topology below is the deployment target, not the current public demo. Today the web build is static and does not yet implement WorkOS sessions or call provider collectors. The implemented API and database boundaries can be deployed separately for continued development.
 
 ```text
 Next.js on Vercel
@@ -46,7 +48,7 @@ make dev-api
 make dev-web
 ```
 
-Development defaults to an in-memory store. Production fails closed unless both `DATABASE_URL` and `CREDENTIAL_ENCRYPTION_KEY` are configured.
+Development defaults to an in-memory store but still uses the WorkOS auth dependency; the test owner header is available only through explicit unit-test app construction. Staging and production fail startup unless `DATABASE_URL`, `CREDENTIAL_ENCRYPTION_KEY`, `WORKOS_ISSUER`, and `WORKOS_AUDIENCE` are configured.
 
 ## Verify
 

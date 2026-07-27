@@ -29,6 +29,9 @@ def create_app(
     cipher: CredentialCipher,
     validator: ConnectorRegistry | None = None,
     testing: bool = False,
+    probe_limit: int = 10,
+    probe_window_seconds: int = 60,
+    connection_limit: int = 50,
 ) -> FastAPI:
     application = FastAPI(
         title="Meterboard API",
@@ -42,19 +45,29 @@ def create_app(
         for value in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
         if value.strip()
     ]
+    allowed_headers = ["Authorization", "Content-Type"]
+    if testing:
+        allowed_headers.append("X-Meterboard-User")
     application.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "X-Meterboard-User"],
+        allow_headers=allowed_headers,
     )
     owner_dependency = testing_owner if testing else production_auth()
+    auth_configured = testing or getattr(owner_dependency, "configured", False)
 
     @application.get("/health")
     @application.get("/healthz")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @application.get("/readyz")
+    def readiness() -> dict[str, str]:
+        if not auth_configured or not store.ready():
+            raise HTTPException(status_code=503, detail="service is not ready")
+        return {"status": "ready"}
 
     @application.get("/v1/providers", response_model=list[ProviderDefinition])
     def providers() -> list[ProviderDefinition]:
@@ -94,20 +107,43 @@ def create_app(
                 status_code=422,
                 detail=f"unknown credential fields: {', '.join(unknown)}",
             )
+        if len(store.list_for_owner(owner_id)) >= connection_limit:
+            raise HTTPException(
+                status_code=409, detail="connection limit reached for this owner"
+            )
         if validator is not None:
+            if not store.consume_probe(
+                owner_id,
+                limit=probe_limit,
+                window_seconds=probe_window_seconds,
+            ):
+                raise HTTPException(
+                    status_code=429,
+                    detail="provider validation rate limit exceeded",
+                )
             try:
                 validator.validate(request.provider, request.credentials)
-            except ValidationDeferred:
-                pass
+            except ValidationDeferred as error:
+                raise HTTPException(
+                    status_code=status.HTTP_501_NOT_IMPLEMENTED,
+                    detail="this provider connection flow is not implemented",
+                ) from error
             except CredentialRejected as error:
                 raise HTTPException(status_code=422, detail=str(error)) from error
         connection = new_connection(owner_id, request)
-        store.add(
-            StoredConnection(
-                connection=connection,
-                encrypted_credentials=cipher.seal(request.credentials),
-            )
+        credential_context = (
+            f"{connection.owner_id}\0{connection.provider}\0{connection.id}"
         )
+        stored = StoredConnection(
+            connection=connection,
+            encrypted_credentials=cipher.seal(
+                request.credentials, context=credential_context
+            ),
+        )
+        if not store.add(stored, limit=connection_limit):
+            raise HTTPException(
+                status_code=409, detail="connection limit reached for this owner"
+            )
         return connection
 
     @application.delete(
@@ -136,9 +172,13 @@ def runtime_app() -> FastAPI:
     environment = os.getenv("ENVIRONMENT", "development")
     encoded_key = os.getenv("CREDENTIAL_ENCRYPTION_KEY")
     database_url = os.getenv("DATABASE_URL")
-    if environment == "production" and (not encoded_key or not database_url):
+    issuer = os.getenv("WORKOS_ISSUER")
+    audience = os.getenv("WORKOS_AUDIENCE")
+    deployed = environment in {"staging", "production"}
+    if deployed and not all((encoded_key, database_url, issuer, audience)):
         raise RuntimeError(
-            "production requires CREDENTIAL_ENCRYPTION_KEY and DATABASE_URL"
+            "deployed environments require CREDENTIAL_ENCRYPTION_KEY, DATABASE_URL, "
+            "WORKOS_ISSUER, and WORKOS_AUDIENCE"
         )
     if not encoded_key:
         encoded_key = base64.urlsafe_b64encode(os.urandom(32)).decode()
@@ -149,7 +189,7 @@ def runtime_app() -> FastAPI:
         store=store,
         cipher=CredentialCipher(encoded_key),
         validator=ConnectorRegistry(),
-        testing=environment != "production",
+        testing=False,
     )
 
 

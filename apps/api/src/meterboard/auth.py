@@ -17,6 +17,8 @@ def testing_owner(x_meterboard_user: str | None = Header(default=None)) -> str:
 
 
 class WorkOSBearerAuth:
+    configured = True
+
     def __init__(self, issuer: str, audience: str):
         self.issuer = issuer.rstrip("/")
         self.audience = audience
@@ -54,6 +56,8 @@ def production_auth() -> WorkOSBearerAuth:
 
 
 class MissingProductionAuth(WorkOSBearerAuth):
+    configured = False
+
     def __init__(self) -> None:
         pass
 

@@ -12,14 +12,18 @@ jobs:
   api:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           python-version: "3.13"
-      - run: uv sync --project apps/api
+      - run: uv sync --project apps/api --frozen
       - run: uv run --project apps/api pytest apps/api/tests --cov=meterboard --cov-report=term-missing
       - run: uv run --project apps/api ruff check apps/api
       - run: uv run --project apps/api ruff format --check apps/api
+      - name: Audit frozen Python dependencies
+        run: |
+          uv export --project apps/api --frozen --no-dev --no-emit-project --format requirements-txt > /tmp/meterboard-requirements.txt
+          uv run --project apps/api pip-audit --no-deps --disable-pip -r /tmp/meterboard-requirements.txt
 
   web:
     runs-on: ubuntu-latest
@@ -27,13 +31,14 @@ jobs:
       run:
         working-directory: apps/web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm test
       - run: npm run lint
       - run: npm run build
@@ -41,5 +46,6 @@ jobs:
   container:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - run: docker build -t meterboard-api:test .
+      - run: bash scripts/verify-rls.sh

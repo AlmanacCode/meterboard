@@ -7,8 +7,10 @@ import os
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-_VERSION = b"meterboard:v1:"
-_ASSOCIATED_DATA = b"meterboard-provider-credentials"
+_V1_VERSION = b"meterboard:v1:"
+_V2_VERSION = b"meterboard:v2:"
+_V1_ASSOCIATED_DATA = b"meterboard-provider-credentials"
+_V2_ASSOCIATED_DATA = b"meterboard-provider-credentials:"
 
 
 class InvalidCredentialCiphertext(ValueError):
@@ -25,21 +27,29 @@ class CredentialCipher:
             raise ValueError("credential encryption key must decode to 32-byte AES key")
         self._cipher = AESGCM(key)
 
-    def seal(self, credentials: dict[str, str]) -> bytes:
+    def seal(self, credentials: dict[str, str], *, context: str) -> bytes:
         nonce = os.urandom(12)
         payload = json.dumps(
             credentials, sort_keys=True, separators=(",", ":")
         ).encode()
-        encrypted = self._cipher.encrypt(nonce, payload, _ASSOCIATED_DATA)
-        return _VERSION + nonce + encrypted
+        encrypted = self._cipher.encrypt(
+            nonce, payload, _V2_ASSOCIATED_DATA + context.encode()
+        )
+        return _V2_VERSION + nonce + encrypted
 
-    def open(self, sealed: bytes) -> dict[str, str]:
-        if not sealed.startswith(_VERSION):
+    def open(self, sealed: bytes, *, context: str) -> dict[str, str]:
+        if sealed.startswith(_V2_VERSION):
+            version = _V2_VERSION
+            associated_data = _V2_ASSOCIATED_DATA + context.encode()
+        elif sealed.startswith(_V1_VERSION):
+            version = _V1_VERSION
+            associated_data = _V1_ASSOCIATED_DATA
+        else:
             raise InvalidCredentialCiphertext("unsupported credential ciphertext")
-        body = sealed[len(_VERSION) :]
+        body = sealed[len(version) :]
         nonce, encrypted = body[:12], body[12:]
         try:
-            payload = self._cipher.decrypt(nonce, encrypted, _ASSOCIATED_DATA)
+            payload = self._cipher.decrypt(nonce, encrypted, associated_data)
             decoded = json.loads(payload)
         except (
             InvalidTag,
@@ -56,3 +66,15 @@ class CredentialCipher:
         ):
             raise InvalidCredentialCiphertext("credential payload has invalid shape")
         return decoded
+
+    def open_and_reseal(
+        self, sealed: bytes, *, context: str
+    ) -> tuple[dict[str, str], bytes | None]:
+        """Read either version and return a v2 replacement for legacy ciphertext."""
+        credentials = self.open(sealed, context=context)
+        replacement = (
+            self.seal(credentials, context=context)
+            if sealed.startswith(_V1_VERSION)
+            else None
+        )
+        return credentials, replacement

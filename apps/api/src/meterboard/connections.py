@@ -2,9 +2,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Annotated
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+CredentialName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
+CredentialValue = Annotated[str, StringConstraints(min_length=1, max_length=4096)]
 
 
 class ConnectionStatus(StrEnum):
@@ -15,9 +19,11 @@ class ConnectionStatus(StrEnum):
 
 
 class ConnectionCreate(BaseModel):
-    provider: str
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9-]+$")
     label: str = Field(min_length=1, max_length=80)
-    credentials: dict[str, str]
+    credentials: dict[CredentialName, CredentialValue] = Field(max_length=8)
 
 
 class Connection(BaseModel):
