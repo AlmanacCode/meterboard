@@ -57,3 +57,32 @@ def test_redaction_covers_authorization_and_provider_secret_shapes():
     assert "sk-test" not in result
     assert "re_example" not in result
     assert "phx_example" not in result
+
+
+def test_redaction_keeps_ordinary_words_that_start_with_a_secret_prefix():
+    text = "provider rejected the credential or required role"
+    assert redact(text) == text
+
+
+@respx.mock
+def test_provider_rejection_detail_is_not_garbled_by_redaction():
+    respx.get(
+        "https://api.openai.com/v1/organization/users", params={"limit": "1"}
+    ).mock(return_value=httpx.Response(403, json={}))
+    with pytest.raises(CredentialRejected) as error:
+        ConnectorRegistry().validate("openai", {"admin_key": "secret-admin-key"})
+    assert str(error.value) == "provider rejected the credential or required role"
+
+
+def test_redaction_still_covers_every_separated_secret_prefix():
+    secrets = [
+        "sk-proj-abc123XYZ",
+        "sk-ant-api03-abc123",
+        "sk_live_abc123XYZ",
+        "re_abc123XYZ",
+        "phx_abc123XYZ",
+        "ak-abc123XYZ",
+        "as-abc123XYZ",
+    ]
+    for secret in secrets:
+        assert redact(f"token {secret} end") == "token [REDACTED] end"
