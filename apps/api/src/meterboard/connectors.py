@@ -113,7 +113,7 @@ _SPECS = (
 )
 
 _SECRET_PATTERNS = (
-    re.compile(r"\b(?:sk|re|phx|ak|as)-?[A-Za-z0-9_\-]{4,}\b"),
+    re.compile(r"\b(?:sk|re|phx|ak|as)[-_][A-Za-z0-9_\-]{4,}\b"),
     re.compile(r"(?i)(Authorization\s*:\s*(?:Bearer\s+)?)\S+"),
 )
 
